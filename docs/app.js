@@ -24,17 +24,33 @@ $('chat').prepend(aiInfo);$('chat').prepend(aiToggle);
 const transcript=document.createElement('div');transcript.setAttribute('role','log');transcript.style.cssText='max-height:180px;overflow:auto;white-space:pre-wrap;font-size:13px;margin:10px 0';
 $('chat').append(transcript);
 function log(who,msg){const p=document.createElement('p');p.textContent=who+': '+msg;transcript.append(p);transcript.scrollTop=transcript.scrollHeight;}
-aiToggle.addEventListener('click',async()=>{
- if(brain||busy||!agent)return;
- if(!confirm('Scaricare circa 512 MB di modello AI? Usa CPU e RAM locali. Su PC aziendali chiedi prima autorizzazione.'))return;
- busy=true;aiToggle.disabled=true;aiInfo.textContent='Caricamento cervello...';
+let worker, pending, deadline;
+const stopAI=document.createElement('button');stopAI.type='button';stopAI.textContent='Interrompi AI';stopAI.hidden=true;$('chat').prepend(stopAI);
+function resetAI(message){
+ clearTimeout(deadline);if(worker)worker.terminate();worker=null;brain=false;busy=false;pending=null;
+ aiToggle.disabled=false;aiToggle.textContent='Attiva cervello AI (circa 512 MB)';aiInfo.textContent=message;
+ stopAI.hidden=true;$('chat').querySelector('[type=submit]').disabled=paused;status('Sveglio');schedule();
+}
+stopAI.onclick=()=>resetAI('AI interrotta. Puoi riattivarla quando vuoi.');
+aiToggle.addEventListener('click',()=>{
+ if(brain||busy||!agent||paused)return;
+ if(!confirm('Caricare il modello AI locale? Su PC aziendali chiedi prima autorizzazione.'))return;
+ busy=true;aiToggle.disabled=true;stopAI.hidden=false;aiInfo.textContent='Caricamento cervello...';
  try{
- const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');
- env.allowLocalModels=false;env.backends.onnx.wasm.numThreads=1;
- brain=await pipeline('text-generation','onnx-community/Qwen2.5-0.5B-Instruct',{dtype:'q8',device:'wasm',progress_callback:p=>{if(p.status==='progress'&&Number.isFinite(p.progress))aiInfo.textContent='Download '+Math.round(p.progress)+'% — '+p.file;}});
- aiInfo.textContent='AI locale attiva. Le risposte possono essere lente o sbagliate.';aiToggle.textContent='Cervello attivo';
- }catch(e){aiInfo.textContent='AI non disponibile: '+String(e.message||e);aiToggle.disabled=false;}
- finally{busy=false;}
+ worker=new Worker(new URL('./ai-worker.js?v=0.3.3',import.meta.url),{type:'module'});
+ worker.onerror=e=>resetAI('Errore worker: '+(e.message||'caricamento fallito'));
+ worker.onmessage=({data})=>{
+ if(data.type==='progress'){aiInfo.textContent='Download '+Math.round(data.progress)+'% — '+data.file;}
+ if(data.type==='ready'){clearTimeout(deadline);brain=true;busy=false;aiInfo.textContent='AI locale attiva in background.';aiToggle.textContent='Cervello attivo';}
+ if(data.type==='error'){log('Sistema',data.message);resetAI('Errore AI: '+data.message);}
+ if(data.type==='reply'&&pending!==null&&pending!==undefined){
+ clearTimeout(deadline);const reply=data.reply;history.push({role:'user',content:pending},{role:'assistant',content:reply});if(history.length>12)history.splice(0,history.length-12);
+ pending=null;busy=false;$('chat').querySelector('[type=submit]').disabled=paused;log('Clippy',reply);if(!paused)speak(reply,'Explain');status('Sveglio');schedule();
+ }
+ };
+ deadline=setTimeout(()=>resetAI('Tempo di caricamento esaurito.'),600000);
+ worker.postMessage({type:'load'});
+ }catch(e){resetAI('Errore AI: '+e.message);}
 });
 function status(text){ $('mood').textContent = text; }
 function play(name){if(!agent || !agent.animations().includes(name)) return; agent.stop(); agent.play(name); lastAction=Date.now();}
@@ -59,7 +75,7 @@ function schedule(){
   if(paused || document.hidden)return;
   timer=setTimeout(()=>{
     if(!agent)return;
-    if(busy){schedule();return;}
+    if(busy){if(brain&&!paused)play('Thinking');schedule();return;}
     if(sleeping){if(Date.now()>=sleepUntil)wake();}
     else if(Date.now()-lastAction>6000){
       boredom++;
@@ -78,6 +94,7 @@ function setPaused(value){
   if(paused){agent.stop();agent.pause();status('In pausa');}
   else {agent.resume();status('Sveglio');}
   for(const el of document.querySelectorAll('.controls button:not([data-action="pause"]), #chat input, #chat button'))el.disabled=paused;
+  aiToggle.disabled=paused||brain||busy;stopAI.disabled=false;
   schedule();
 }
 function answer(text){
@@ -110,12 +127,9 @@ $('chat').addEventListener('submit',async e=>{
  busy=true;status('Medita');play('Thinking');const submit=$('chat').querySelector('[type=submit]');submit.disabled=true;
  try{
  const messages=[{role:'system',content:'Sei Clippy, una graffetta animata. Il tuo nome è Clippy. Parli direttamente con l’utente in italiano semplice. Rispondi alla domanda in una frase breve, in prima persona. Sei buffo e ingenuo, ma comprensibile. Non spiegare come rispondere, rispondi direttamente.'},{role:'user',content:'Come ti chiami?'},{role:'assistant',content:'Mi chiamo Clippy! Sono una graffetta parlante.'},{role:'user',content:'Come stai?'},{role:'assistant',content:'Bene, anche se oggi mi sento un po’ piegato.'},{role:'user',content:'Cosa sai fare?'},{role:'assistant',content:'So chiacchierare e fare battute. Con i fogli me la cavo meglio.'},...history.slice(-12),{role:'user',content:text}];
- const out=await brain(messages,{max_new_tokens:128,do_sample:true,temperature:0.3,top_p:0.85,repetition_penalty:1.1});
- const reply=out[0].generated_text.at(-1).content.trim();if(!reply)throw Error('Risposta vuota');
- history.push({role:'user',content:text},{role:'assistant',content:reply});if(history.length>12)history.splice(0,history.length-12);
- log('Clippy',reply);if(!paused)speak(reply,'Explain');
- }catch(e){log('Sistema','Errore AI: '+String(e.message||e));}
- finally{busy=false;submit.disabled=paused;status(paused?'In pausa':'Sveglio');schedule();}
+ pending=text;deadline=setTimeout(()=>resetAI('Generazione interrotta: tempo massimo 90 secondi.'),90000);
+ worker.postMessage({type:'generate',messages});
+ }catch(e){resetAI('Errore AI: '+String(e.message||e));}
 });
 window.addEventListener('pointermove',e=>{
   if(!agent||paused||sleeping||busy)return;
