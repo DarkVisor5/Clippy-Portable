@@ -51,6 +51,7 @@ function end(message) {
   $('stop').disabled=true;
 }
 $('stop').onclick=()=>end('Interrotto.');
+window.addEventListener('pagehide',()=>{if(worker)end('Interrotto.');});
 $('start').onclick=()=>{
   $('start').disabled=true;
   $('stop').disabled=false;
@@ -77,7 +78,7 @@ $('start').onclick=()=>{
     timer=setTimeout(()=>end('Tempo massimo superato.'),90000);
   }
   try {
-    const current=worker=new Worker(new URL('../ai-worker.js?v=0.5.0',import.meta.url),{type:'module'});
+    const current=worker=new Worker(new URL('../ai-worker.js?v=0.5.1',import.meta.url),{type:'module'});
     current.onerror=e=>{if(worker===current)end(e.message || 'Errore del worker.')};
     current.onmessage=({data})=>{
       if(worker!==current)return;

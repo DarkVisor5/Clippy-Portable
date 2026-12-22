@@ -1,6 +1,6 @@
 // Transformers.js 3.7.2 passes the whole prompt to logits processors on each step.
 // Keep names, words from the question and previous turns outside the repetition filter.
-export async function generateReply(brain, transformers, messages, retry = false) {
+export async function generateReply(brain, transformers, messages, retry = false, prefix = '') {
   const block = new transformers.NoRepeatNGramLogitsProcessor(4);
   const penalty = new transformers.RepetitionPenaltyLogitsProcessor(1.05);
   const limit = retry ? 36 : 64;
@@ -20,12 +20,17 @@ export async function generateReply(brain, transformers, messages, retry = false
       return retry || count >= 30 || /[.!?…]\s+\S/u.test(text);
     });
   }
-  const output = await brain(messages,{
+  const source = prefix
+    ? brain.tokenizer.apply_chat_template(messages,{tokenize:false,add_generation_prompt:true}) + prefix
+    : messages;
+  const output = await brain(source,{
+    ...(prefix ? {return_full_text:false,add_special_tokens:false} : {}),
     max_new_tokens:limit, do_sample:false, repetition_penalty:1, no_repeat_ngram_size:0,
     logits_processor:[responseOnly], stopping_criteria:[stopAtBoundary]
   });
   const result = output[0]?.generated_text;
   const last = Array.isArray(result) ? result.at(-1) : null;
   const reply = last?.role === 'assistant' ? last.content : typeof result === 'string' ? result : '';
-  return {reply:String(reply ?? '').trim(),truncated:count >= limit};
+  const completion = String(reply ?? '').trim();
+  return {reply:completion && prefix ? prefix+' '+completion : completion,truncated:count >= limit};
 }

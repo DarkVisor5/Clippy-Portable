@@ -1,4 +1,4 @@
-import {createMemory,createDialogue,makeMessages,safeReply} from './hybrid.js?v=0.5.0';
+import {createMemory,createDialogue,makeMessages,safeReply,responseStart} from './hybrid.js?v=0.5.1';
 const $ = id => document.getElementById(id);
 const jokes = [
   'Sono una graffetta qualificata. Ho un diploma in piegatura.',
@@ -18,7 +18,7 @@ let position = {x:0,y:0};
 let brain=false, busy=false;
 let storage;try{storage=window.localStorage;}catch{}
 const memory=createMemory(storage);
-let character={"name":"Clippy","language":"Italiano","personality":{"intelligence":30,"humor":90,"sarcasm":40,"curiosity":80,"friendliness":90,"confidence":100},"behavior":{"spontaneous_messages":true,"attention_seeking":true,"sleep_when_bored":true},"instructions":"Sei Clippy, una graffetta parlante, curiosa e un po’ presuntuosa. Distingui quello che dice il tuo interlocutore da ciò che dici tu. Se non capisci, chiedi un chiarimento.","examples":[]};
+let character={"name":"Clippy","language":"Italiano","personality":{"intelligence":30,"humor":90,"sarcasm":40,"curiosity":80,"friendliness":90,"confidence":100},"behavior":{"spontaneous_messages":true,"attention_seeking":true,"sleep_when_bored":true},"instructions":"Sei Clippy, una graffetta spiritosa e un po’ presuntuosa.","examples":[]};
 
 const chat = $('chat');
 const submit = chat.querySelector('[type=submit]');
@@ -70,11 +70,21 @@ clearMemory.onclick = () => {
   log('Sistema',saved?'Memoria cancellata.':'Sessione cancellata. Non posso verificare i dati nel browser.');
 };
 stopAI.onclick = () => resetAI('AI interrotta. Puoi riattivarla quando vuoi.');
+// A page in the back-forward cache must not retain an entire second WASM model.
+window.addEventListener('pagehide',() => {
+  if (worker) {
+    pending = null;
+    resetAI('Modello rilasciato. Puoi riattivarlo quando vuoi.');
+  }
+  clearTimeout(timer);
+});
+window.addEventListener('pageshow',event => { if (event.persisted) schedule(); });
 
 function requestReply(retry) {
   pending.retry = retry;
   const messages = makeMessages(character,memory,dialogue.history,pending.query,retry);
-  worker.postMessage({type:'generate',messages,retry});
+  const start = responseStart(pending.query,dialogue.history,retry);
+  worker.postMessage({type:'generate',messages,retry,start});
 }
 function finishReply(data) {
   const {query,prefix,started,retry,profile} = pending;
@@ -89,7 +99,7 @@ function finishReply(data) {
   busy = false;
   controls();
   // Never feed rejected text or generic fallback messages back to the model.
-  if (checked) dialogue.remember(query,checked,profile);
+  dialogue.remember(query,checked,profile);
   const reply = checked || pick(['Ho perso il filo. Me lo chiedi con altre parole?','Qui mi sono incartato. Mi dai un indizio?']);
   showReply([prefix,reply].filter(Boolean).join(' '),checked?'Clippy':'Clippy (risposta di riserva)');
 }
@@ -101,7 +111,7 @@ aiToggle.addEventListener('click',() => {
   controls();
   aiInfo.textContent = 'Caricamento AI. Puoi già usare il dialogo rapido.';
   try {
-    const current = new Worker(new URL('./ai-worker.js?v=0.5.0',import.meta.url),{type:'module'});
+    const current = new Worker(new URL('./ai-worker.js?v=0.5.1',import.meta.url),{type:'module'});
     worker = current;
     current.onerror = e => {
       if (worker === current) resetAI('Errore AI. '+(e.message || 'Caricamento fallito.'));
@@ -116,7 +126,11 @@ aiToggle.addEventListener('click',() => {
         controls();
         aiInfo.textContent = 'AI locale attiva. Le risposte rapide usano la memoria del browser.';
       }
-      if (data.type === 'error') resetAI('Errore AI. '+data.message);
+      if (data.type === 'error') {
+        resetAI(/Aborted\(|out of memory|allocation failed/i.test(data.message)
+          ? 'Il motore AI si è fermato. Chiudi le altre schede di Clippy e riprova. Puoi continuare con il dialogo rapido.'
+          : 'Errore AI. '+data.message);
+      }
       if (data.type === 'reply' && pending) {
         try { finishReply(data); } catch (e) { resetAI('Errore nella risposta. '+e.message); }
       }
@@ -211,6 +225,7 @@ chat.addEventListener('submit',e => {
   }
   const query = local.query || text;
   if (!brain) {
+    dialogue.remember(query,'',local.profile);
     const reply = answer(query);
     showReply([local.prefix,reply].filter(Boolean).join(' '),'Clippy (battuta predefinita)');
     return;

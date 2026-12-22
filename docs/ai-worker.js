@@ -1,4 +1,4 @@
-import {generateReply} from './generation.js?v=0.5.0';
+import {generateReply} from './generation.js?v=0.5.1';
 
 let brain, transformers;
 self.onmessage = async ({data}) => {
@@ -17,7 +17,7 @@ self.onmessage = async ({data}) => {
       self.postMessage({type:'ready'});
     } else if (data.type === 'generate') {
       if (!brain) throw Error('Modello non caricato');
-      const result = await generateReply(brain,transformers,data.messages,data.retry);
+      const result = await generateReply(brain,transformers,data.messages,data.retry,data.start);
       self.postMessage({type:'reply',...result});
     }
   } catch (e) {

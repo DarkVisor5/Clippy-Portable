@@ -18,7 +18,7 @@ Il pulsante di attivazione avvia facoltativamente Qwen2.5-0.5B-Instruct in un We
 
 - Per il profilo vengono salvati in localStorage solo il nome e fino a dieci preferenze, con la chiave esistente clippy.memory.v1. Le modifiche valgono per il profilo del browser in uso. Su un dispositivo condiviso chiunque usi quel profilo può vedere i dati.
 - Per correggere i dati si può scrivere “Chiamami Ada”, “Non mi piace più il calcio”, “Dimentica il mio nome” o “Dimentica i miei gusti”. Il pulsante “Cancella memoria” o il messaggio “Dimentica tutto” azzerano profilo e dialogo.
-- Il contesto dura fino al ricaricamento. Conserva fino a otto scambi in memoria e ne seleziona fino a tre per richiesta. Il modello riceve solo le preferenze pertinenti. Una risposta scartata può essere rigenerata una volta, entro il tempo massimo complessivo di 90 secondi.
+- Il contesto dura fino al ricaricamento. Conserva fino a otto scambi in memoria e ne seleziona fino a tre per richiesta. Le preferenze passate esplicitamente al modello sono limitate alle più pertinenti. Nelle richieste brevi il dialogo rapido può anche riprendere una frase recente, o calcolare quanti oggetti restano dopo una singola aggiunta o sottrazione. Per alcuni consigli la chat suggerisce al modello un inizio di frase, che può poi completare liberamente. Una risposta scartata può essere rigenerata una volta, entro il tempo massimo complessivo di 90 secondi.
 - La personalità e gli esempi di tono si modificano in personality.json. Le risposte rapide seguono le regole in hybrid.js. Il controllo finale limita ripetizioni, scambi di ruolo e frammenti, ma non garantisce la correttezza semantica.
 
 ## Verifica

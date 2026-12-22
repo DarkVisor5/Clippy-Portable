@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createMemory,createDialogue,makeMessages,safeReply} from '../docs/hybrid.js';
+import {createMemory,createDialogue,makeMessages,safeReply,responseStart} from '../docs/hybrid.js';
 import {generateReply} from '../docs/generation.js';
 
 const character = JSON.parse(readFileSync(new URL('../docs/personality.json', import.meta.url)));
@@ -186,4 +186,55 @@ test('Generation applies penalties only to this answer and stops after two sente
   assert.ok(calls.every(row=>row.every(x=>x<100n)));
   assert.deepEqual(calls.at(-1),[1n,2n,3n,4n]);
   assert.deepEqual(output,{reply:'Tutto bene. E tu?',truncated:false});
+});
+test('Near duplicates and echoed system instructions do not count as a new answer',()=>{
+  const past=[{input:'E poi?',reply:'Prendi una scatola di cartone e mettila sul tavolo.'}];
+  assert.equal(safeReply('Prendi una scatola di cartone e appoggiala sul tavolo.','Come mai?',past),null);
+  assert.equal(safeReply('Rispondi in italiano con una frase breve.','Un consiglio?'),null);
+  assert.equal(safeReply('Perché il tavolo è libero.','Come mai?',past),'Perché il tavolo è libero.');
+});
+test('The speaker is preserved when a user refers back to a recent action',()=>{
+  const {say,dialogue,store}=fixture();
+  dialogue.remember('Ieri ho comprato una bici rossa. Come la chiamo?', 'Che ne dici di Rubino?');
+  say('Grazie');
+  assert.match(say('Ti ricordi cosa ho comprato?'),/^Hai comprato una bici rossa/);
+  assert.equal(fixture(store).dialogue.begin('Cosa ho comprato?').query,'Cosa ho comprato?');
+  assert.equal(dialogue.begin('Cosa ho mangiato?').query,'Cosa ho mangiato?');
+});
+test('Keep the user fact, but not a broken reply, and expire it with the session',()=>{
+  const {say,dialogue,prompt}=fixture();
+  dialogue.remember('Ho fatto una crostata. Hai un consiglio?', null);
+  assert.equal(say('Che cosa ho preparato?'),'Mi hai detto «Ho fatto una crostata».');
+  assert.ok(prompt('Perché?').every(t=>t.content));
+  for (let i=0;i<8;i++) dialogue.remember('Altro '+i,'Domanda '+i);
+  assert.equal(dialogue.begin('Cosa ho fatto?').query,'Cosa ho fatto?');
+});
+test('One-step quantities use the given nouns and numbers, including a zero result',()=>{
+  const {say,dialogue}=fixture();
+  assert.match(say('Ho sei mele e ne regalo due. Quante me ne restano?'),/4 \(6 − 2\)/);
+  assert.match(say('Avevo 12 biglie, ne trovo 3, quante ne ho ora?'),/15 \(12 \+ 3\)/);
+  assert.match(say('Ho un libro e ne vendo uno. Quanti me ne rimangono?'),/0 \(1 − 1\)/);
+  assert.ok(dialogue.begin('Ho 5 libri e domani ne regalo due o tre. Quanti ne restano?').query);
+});
+test('Guided generation is tied to the current object, and the retry is unprefixed',async()=>{
+  const q='Ho trovato un barattolo. Come posso riutilizzarlo?';
+  const start=responseStart(q,[]);
+  assert.equal(start,'Potresti usare il barattolo come');
+  assert.equal(responseStart(q,[],true),'');
+  assert.equal(responseStart('Come usare il computer?',[{input:q}]),'');
+  class Pass {constructor(){return (ids,x)=>x;}}
+  const mock=async (input,opts)=>{
+    assert.equal(input,'CHAT '+start);
+    assert.equal(opts.return_full_text,false);
+    return [{generated_text:' portapenne!'}];
+  };
+  mock.tokenizer={apply_chat_template:()=> 'CHAT '};
+  const output=await generateReply(mock,{NoRepeatNGramLogitsProcessor:Pass,RepetitionPenaltyLogitsProcessor:Pass},fixture().prompt(q),false,start);
+  assert.equal(output.reply,'Potresti usare il barattolo come portapenne!');
+});
+test('Pronouns are not saved as names in questions with no comma',()=>{
+  const {say,memory}=fixture();
+  assert.match(say('Tu come ti chiami?'),/Clippy/);
+  assert.equal(memory.get().name,'');
+  assert.match(say('Io sono Ada come stai?'),/Ada.+(Bene|piegato)/);
 });
