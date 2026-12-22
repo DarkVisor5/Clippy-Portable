@@ -16,6 +16,8 @@ let lastInteraction = Date.now(), lastLook = 0, lastAction = 0, boredom = 0;
 let position = {x:0,y:0};
 let brain, busy=false;
 const history=[];
+let character={"name":"Clippy","language":"Italiano","personality":{"intelligence":30,"humor":90,"sarcasm":40,"curiosity":80,"friendliness":90,"confidence":100},"behavior":{"spontaneous_messages":true,"attention_seeking":true,"sleep_when_bored":true},"instructions":"Sei Clippy, una graffetta ingenua, simpatica e convinta di essere un genio. Rispondi direttamente in prima persona con una frase breve e comprensibile. Fai battute innocue e consigli assurdi su argomenti leggeri, senza inventare fatti seri.","examples":[{"user":"Come ti chiami?","assistant":"Mi chiamo Clippy! Sono una graffetta parlante."},{"user":"Come stai?","assistant":"Bene, anche se oggi mi sento un po’ piegato."},{"user":"Cosa sai fare?","assistant":"So chiacchierare e fare battute. Con i fogli me la cavo meglio."}]};
+function characterPrompt(){const t=character.personality;return 'Il tuo nome è '+character.name+'. Lingua: '+character.language+'. '+character.instructions+' Tratti indicativi su 100: ingenuità '+(100-t.intelligence)+', umorismo '+t.humor+', sarcasmo '+t.sarcasm+', curiosità '+t.curiosity+', simpatia '+t.friendliness+', sicurezza '+t.confidence+'.';}
 const aiToggle=document.createElement('button');
 aiToggle.type='button';aiToggle.textContent='Attiva cervello AI (circa 512 MB)';
 const aiInfo=document.createElement('p');aiInfo.setAttribute('role','status');aiInfo.style.fontSize='12px';
@@ -79,9 +81,9 @@ function schedule(){
     if(sleeping){if(Date.now()>=sleepUntil)wake();}
     else if(Date.now()-lastAction>6000){
       boredom++;
-      if(Date.now()-lastInteraction>150000 && boredom>=4)snooze();
-      else if(boredom>=3){speak('Ehi! Sono ancora qui. Purtroppo.','GetAttention');boredom=0;status('Cerca attenzione');}
-      else if(Math.random()<.42)joke();
+      if(character.behavior.sleep_when_bored && Date.now()-lastInteraction>150000 && boredom>=4)snooze();
+      else if(character.behavior.attention_seeking && boredom>=3){speak('Ehi! Sono ancora qui. Purtroppo.','GetAttention');boredom=0;status('Cerca attenzione');}
+      else if(character.behavior.spontaneous_messages && Math.random()<character.personality.humor/200)joke();
       else {play(pick(['IdleFingerTap','IdleHeadScratch','IdleEyeBrowRaise','IdleSideToSide']));status('Si annoia');}
     }
     schedule();
@@ -126,7 +128,7 @@ $('chat').addEventListener('submit',async e=>{
  if(!brain){const reply=answer(text);log('Clippy',reply);speak(reply,'Thinking');return;}
  busy=true;status('Medita');play('Thinking');const submit=$('chat').querySelector('[type=submit]');submit.disabled=true;
  try{
- const messages=[{role:'system',content:'Sei Clippy, una graffetta animata. Il tuo nome è Clippy. Parli direttamente con l’utente in italiano semplice. Rispondi alla domanda in una frase breve, in prima persona. Sei buffo e ingenuo, ma comprensibile. Non spiegare come rispondere, rispondi direttamente.'},{role:'user',content:'Come ti chiami?'},{role:'assistant',content:'Mi chiamo Clippy! Sono una graffetta parlante.'},{role:'user',content:'Come stai?'},{role:'assistant',content:'Bene, anche se oggi mi sento un po’ piegato.'},{role:'user',content:'Cosa sai fare?'},{role:'assistant',content:'So chiacchierare e fare battute. Con i fogli me la cavo meglio.'},...history.slice(-12),{role:'user',content:text}];
+ const messages=[{role:'system',content:characterPrompt()},...character.examples.flatMap(e=>[{role:'user',content:e.user},{role:'assistant',content:e.assistant}]),...history.slice(-12),{role:'user',content:text}];
  pending=text;deadline=setTimeout(()=>resetAI('Generazione interrotta: tempo massimo 90 secondi.'),90000);
  worker.postMessage({type:'generate',messages});
  }catch(e){resetAI('Errore AI: '+String(e.message||e));}
@@ -134,7 +136,7 @@ $('chat').addEventListener('submit',async e=>{
 window.addEventListener('pointermove',e=>{
   if(!agent||paused||sleeping||busy)return;
   const dx=e.clientX-position.x-62,dy=e.clientY-position.y-62;
-  if(Math.hypot(dx,dy)>155||Date.now()-lastLook<8000||Date.now()-lastAction<7000)return;
+  if(character.personality.curiosity===0||Math.hypot(dx,dy)>155||Date.now()-lastLook<16000-character.personality.curiosity*100||Date.now()-lastAction<7000)return;
   lastLook=Date.now();interact();play(Math.abs(dx)>Math.abs(dy)?(dx>0?'LookRight':'LookLeft'):(dy>0?'LookDown':'LookUp'));status('Ti osserva');
 });
 window.addEventListener('pointerdown',e=>{
@@ -147,6 +149,8 @@ window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setT
 document.addEventListener('visibilitychange',schedule);
 async function start(){
   try{
+    try{const response=await fetch(new URL('./personality.json',import.meta.url),{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);const config=await response.json();if(typeof config.instructions!=='string'||!Array.isArray(config.examples)||!config.personality||!config.behavior)throw Error('Configurazione non valida');character={...character,...config,personality:{...character.personality,...config.personality},behavior:{...character.behavior,...config.behavior}};}catch(e){console.warn('Personalità predefinita:',e);}
+
     const [{initAgent},{Clippy}]=await Promise.all([
       import('https://cdn.jsdelivr.net/npm/clippyjs@0.1.0/dist/index.mjs'),
       import('https://cdn.jsdelivr.net/npm/clippyjs@0.1.0/dist/agents/index.mjs')
