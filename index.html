@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clippy Portable</title>
+</head>
+<body>
+  <button id="handle" aria-label="Trascina Clippy" title="Sposta Clippy">⠿</button>
+  <button id="menuButton" aria-label="Apri menu" title="Menu">⋯</button>
+  <div id="menu" hidden>
+    <button id="joke">Di' una stupidaggine</button>
+    <button id="animate">Fai qualcosa</button>
+    <button id="mute">Silenzio</button>
+    <button id="exit">Esci</button>
+  </div>
+  <div id="error" hidden role="alert"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

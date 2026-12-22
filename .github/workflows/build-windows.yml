@@ -1,0 +1,47 @@
+name: Build Clippy Portable (Windows)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set up Rust (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install app dependencies
+        run: npm install --no-audit --no-fund
+      - name: Generate the app icon
+        run: npm run tauri -- icon src-tauri/icon.svg
+      - name: Compile portable EXE (no installer)
+        run: npm run tauri -- build --no-bundle
+      - name: Prepare downloadable folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Copy-Item src-tauri/target/release/clippy-portable.exe portable/Clippy.exe
+          Copy-Item README.md portable/README.md
+          Copy-Item THIRD_PARTY.md portable/THIRD_PARTY.md
+      - name: Publish portable EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: Clippy-Portable-Windows-x64
+          path: portable/
+          if-no-files-found: error
+          retention-days: 30
