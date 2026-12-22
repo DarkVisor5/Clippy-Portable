@@ -70,13 +70,17 @@ $('exit').addEventListener('click', () => {
   win.close().catch(console.error);
 });
 
-try {
-  agent = await initAgent(Clippy);
-  agent.show();
-  agent.moveTo(220, 190);
-  agent.speak('Sono tornato. Nessuno me lo aveva chiesto.');
-  schedule();
-} catch (error) {
-  $('error').hidden = false;
-  $('error').textContent = 'Clippy non si è svegliato: ' + String(error?.message ?? error);
+async function startClippy() {
+  try {
+    agent = await initAgent(Clippy);
+    agent.show();
+    agent.moveTo(220, 190);
+    agent.speak('Sono tornato. Nessuno me lo aveva chiesto.');
+    schedule();
+  } catch (error) {
+    $('error').hidden = false;
+    $('error').textContent = 'Clippy non si è svegliato: ' + String(error?.message ?? error);
+  }
 }
+
+void startClippy();
