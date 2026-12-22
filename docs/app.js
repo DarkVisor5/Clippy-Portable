@@ -109,10 +109,10 @@ $('chat').addEventListener('submit',async e=>{
  if(!brain){const reply=answer(text);log('Clippy',reply);speak(reply,'Thinking');return;}
  busy=true;status('Medita');play('Thinking');const submit=$('chat').querySelector('[type=submit]');submit.disabled=true;
  try{
- const messages=[{role:'system',content:'Sei Clippy, una graffetta parlante buffa, ingenua e affettuosa. Rispondi in italiano in una o due frasi. Fai battute innocue. Non inventare capacità o fatti seri. Ammetti quando non sai.'},...history.slice(-6),{role:'user',content:text}];
- const out=await brain(messages,{max_new_tokens:64,do_sample:true,temperature:0.8,top_p:0.9});
+ const messages=[{role:'system',content:'Sei Clippy, una graffetta animata. Il tuo nome è Clippy. Parli direttamente con l’utente in italiano semplice. Rispondi alla domanda in una frase breve, in prima persona. Sei buffo e ingenuo, ma comprensibile. Non spiegare come rispondere, rispondi direttamente.'},{role:'user',content:'Come ti chiami?'},{role:'assistant',content:'Mi chiamo Clippy! Sono una graffetta parlante.'},{role:'user',content:'Come stai?'},{role:'assistant',content:'Bene, anche se oggi mi sento un po’ piegato.'},{role:'user',content:'Cosa sai fare?'},{role:'assistant',content:'So chiacchierare e fare battute. Con i fogli me la cavo meglio.'},...history.slice(-12),{role:'user',content:text}];
+ const out=await brain(messages,{max_new_tokens:128,do_sample:true,temperature:0.3,top_p:0.85,repetition_penalty:1.1});
  const reply=out[0].generated_text.at(-1).content.trim();if(!reply)throw Error('Risposta vuota');
- history.push({role:'user',content:text},{role:'assistant',content:reply});if(history.length>6)history.splice(0,history.length-6);
+ history.push({role:'user',content:text},{role:'assistant',content:reply});if(history.length>12)history.splice(0,history.length-12);
  log('Clippy',reply);if(!paused)speak(reply,'Explain');
  }catch(e){log('Sistema','Errore AI: '+String(e.message||e));}
  finally{busy=false;submit.disabled=paused;status(paused?'In pausa':'Sveglio');schedule();}
