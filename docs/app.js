@@ -1,4 +1,4 @@
-import {createMemory,localReply,makeMessages,safeReply} from './hybrid.js?v=0.4.1';
+import {createMemory,createDialogue,makeMessages,safeReply} from './hybrid.js?v=0.5.0';
 const $ = id => document.getElementById(id);
 const jokes = [
   'Sono una graffetta qualificata. Ho un diploma in piegatura.',
@@ -15,50 +15,117 @@ const pick = arr => arr[Math.floor(Math.random()*arr.length)];
 let agent, timer, last = -1, paused = false, sleeping = false, sleepUntil = 0;
 let lastInteraction = Date.now(), lastLook = 0, lastAction = 0, boredom = 0;
 let position = {x:0,y:0};
-let brain, busy=false;
-const history=[];
-const dialogue={awaitingName:false};
+let brain=false, busy=false;
 let storage;try{storage=window.localStorage;}catch{}
 const memory=createMemory(storage);
-let character={"name":"Clippy","language":"Italiano","personality":{"intelligence":30,"humor":90,"sarcasm":40,"curiosity":80,"friendliness":90,"confidence":100},"behavior":{"spontaneous_messages":true,"attention_seeking":true,"sleep_when_bored":true},"instructions":"Sei Clippy, una graffetta ingenua, simpatica e convinta di essere un genio. Rispondi direttamente in prima persona con una frase breve e comprensibile. Fai battute innocue e consigli assurdi su argomenti leggeri, senza inventare fatti seri.","examples":[{"user":"Come ti chiami?","assistant":"Mi chiamo Clippy! Sono una graffetta parlante."},{"user":"Come stai?","assistant":"Bene, anche se oggi mi sento un po’ piegato."},{"user":"Cosa sai fare?","assistant":"So chiacchierare e fare battute. Con i fogli me la cavo meglio."}]};
+let character={"name":"Clippy","language":"Italiano","personality":{"intelligence":30,"humor":90,"sarcasm":40,"curiosity":80,"friendliness":90,"confidence":100},"behavior":{"spontaneous_messages":true,"attention_seeking":true,"sleep_when_bored":true},"instructions":"Sei Clippy, una graffetta parlante, curiosa e un po’ presuntuosa. Distingui quello che dice il tuo interlocutore da ciò che dici tu. Se non capisci, chiedi un chiarimento.","examples":[]};
 
-const aiToggle=document.createElement('button');
-aiToggle.type='button';aiToggle.textContent='Attiva cervello AI (circa 512 MB)';
-const aiInfo=document.createElement('p');aiInfo.setAttribute('role','status');aiInfo.style.fontSize='12px';
-aiInfo.textContent='Modalità battute predefinite. AI facoltativa, elaborata sul dispositivo.';
-$('chat').prepend(aiInfo);$('chat').prepend(aiToggle);
-const transcript=document.createElement('div');transcript.setAttribute('role','log');transcript.style.cssText='max-height:180px;overflow:auto;white-space:pre-wrap;font-size:13px;margin:10px 0';
-$('chat').append(transcript);
-function log(who,msg){const p=document.createElement('p');p.textContent=who+': '+msg;transcript.append(p);transcript.scrollTop=transcript.scrollHeight;}
-let worker, pending, deadline;
-const clearMemory=document.createElement('button');clearMemory.type='button';clearMemory.textContent='Cancella memoria';clearMemory.onclick=()=>{if(confirm('Cancellare nome, gusti e contesto di questa chat?')){const saved=memory.reset();dialogue.awaitingName=false;history.length=0;transcript.replaceChildren();log('Sistema',saved?'Memoria cancellata.':'Memoria della sessione cancellata; archivio locale non verificato.');}};$('chat').prepend(clearMemory);
-const stopAI=document.createElement('button');stopAI.type='button';stopAI.textContent='Interrompi AI';stopAI.hidden=true;$('chat').prepend(stopAI);
-function resetAI(message){
- clearTimeout(deadline);if(worker)worker.terminate();worker=null;brain=false;busy=false;pending=null;
- clearMemory.disabled=paused;aiToggle.disabled=paused;aiToggle.textContent='Attiva cervello AI (circa 512 MB)';aiInfo.textContent=message;
- stopAI.hidden=true;$('chat').querySelector('[type=submit]').disabled=paused;status('Sveglio');schedule();
+const chat = $('chat');
+const submit = chat.querySelector('[type=submit]');
+const aiInfo = $('ai-info');
+const aiToggle = $('ai-toggle');
+const stopAI = $('ai-stop');
+const clearMemory = $('forget');
+const transcript = $('transcript');
+let dialogue, worker, pending, deadline, loading = false;
+
+function log(who,msg) {
+  const p = document.createElement('p');
+  p.textContent = who+': '+msg;
+  transcript.append(p);
+  transcript.scrollTop = transcript.scrollHeight;
 }
-stopAI.onclick=()=>resetAI('AI interrotta. Puoi riattivarla quando vuoi.');
-aiToggle.addEventListener('click',()=>{
- if(brain||busy||!agent||paused)return;
- if(!confirm('Caricare il modello AI locale? Su PC aziendali chiedi prima autorizzazione.'))return;
- busy=true;aiToggle.disabled=true;clearMemory.disabled=true;stopAI.hidden=false;aiInfo.textContent='Caricamento cervello...';
- try{
- worker=new Worker(new URL('./ai-worker.js?v=0.4.1',import.meta.url),{type:'module'});
- worker.onerror=e=>resetAI('Errore worker: '+(e.message||'caricamento fallito'));
- worker.onmessage=({data})=>{
- if(data.type==='progress'){aiInfo.textContent='Download '+Math.round(data.progress)+'% — '+data.file;}
- if(data.type==='ready'){clearTimeout(deadline);brain=true;busy=false;clearMemory.disabled=paused;aiInfo.textContent='AI locale attiva. Le domande semplici usano la memoria locale.';aiToggle.textContent='Cervello attivo';}
- if(data.type==='error'){log('Sistema',data.message);resetAI('Errore AI: '+data.message);}
- if(data.type==='reply'&&pending!==null&&pending!==undefined){
- clearTimeout(deadline);const checked=safeReply(data.reply,pending);const reply=checked||'Mi sono annodato il cervello. Potresti riformulare?';if(checked)rememberTurn(pending,checked);
- pending=null;busy=false;clearMemory.disabled=paused;$('chat').querySelector('[type=submit]').disabled=paused;log(checked?'Clippy':'Clippy (risposta di riserva)',reply);if(!paused)speak(reply,'Explain');status('Sveglio');schedule();
- }
- };
- deadline=setTimeout(()=>resetAI('Tempo di caricamento esaurito.'),600000);
- worker.postMessage({type:'load'});
- }catch(e){resetAI('Errore AI: '+e.message);}
+function controls() {
+  aiToggle.disabled = !dialogue || paused || loading || brain;
+  aiToggle.hidden = !!brain || loading;
+  stopAI.hidden = !brain && !loading;
+  stopAI.disabled = false;
+  clearMemory.disabled = !dialogue || paused || busy;
+  submit.disabled = !dialogue || paused || busy;
+  $('message').disabled = !dialogue || paused;
+}
+function showReply(reply,source='Clippy') {
+  log(source,reply);
+  if (!paused) speak(reply,'Explain');
+  status(paused?'In pausa':'Sveglio');
+  schedule();
+}
+function resetAI(message) {
+  clearTimeout(deadline);
+  worker?.terminate();
+  worker = null;
+  brain = loading = busy = false;
+  const interrupted = pending;
+  pending = null;
+  controls();
+  aiInfo.textContent = message;
+  status(paused?'In pausa':'Sveglio');
+  schedule();
+  if (interrupted?.prefix) showReply(interrupted.prefix,'Clippy (dialogo rapido)');
+}
+clearMemory.onclick = () => {
+  if (busy || !confirm('Cancellare nome, gusti e contesto di questa chat?')) return;
+  const saved = dialogue.reset();
+  transcript.replaceChildren();
+  log('Sistema',saved?'Memoria cancellata.':'Sessione cancellata. Non posso verificare i dati nel browser.');
+};
+stopAI.onclick = () => resetAI('AI interrotta. Puoi riattivarla quando vuoi.');
+
+function requestReply(retry) {
+  pending.retry = retry;
+  const messages = makeMessages(character,memory,dialogue.history,pending.query,retry);
+  worker.postMessage({type:'generate',messages,retry});
+}
+function finishReply(data) {
+  const {query,prefix,started,retry,profile} = pending;
+  const checked = safeReply(data.reply,query,dialogue.history,data.truncated);
+  if (!checked && !retry && Date.now()-started < 30000) {
+    status('Ci ripensa');
+    requestReply(true);
+    return;
+  }
+  clearTimeout(deadline);
+  pending = null;
+  busy = false;
+  controls();
+  // Never feed rejected text or generic fallback messages back to the model.
+  if (checked) dialogue.remember(query,checked,profile);
+  const reply = checked || pick(['Ho perso il filo. Me lo chiedi con altre parole?','Qui mi sono incartato. Mi dai un indizio?']);
+  showReply([prefix,reply].filter(Boolean).join(' '),checked?'Clippy':'Clippy (risposta di riserva)');
+}
+
+aiToggle.addEventListener('click',() => {
+  if (brain || loading || busy || !dialogue || paused) return;
+  if (!confirm('Caricare il modello AI locale? Su PC aziendali chiedi prima autorizzazione.')) return;
+  loading = true;
+  controls();
+  aiInfo.textContent = 'Caricamento AI. Puoi già usare il dialogo rapido.';
+  try {
+    const current = new Worker(new URL('./ai-worker.js?v=0.5.0',import.meta.url),{type:'module'});
+    worker = current;
+    current.onerror = e => {
+      if (worker === current) resetAI('Errore AI. '+(e.message || 'Caricamento fallito.'));
+    };
+    current.onmessage = ({data}) => {
+      if (worker !== current) return;
+      if (data.type === 'progress') aiInfo.textContent = 'Caricamento '+Math.round(data.progress)+'% — '+data.file;
+      if (data.type === 'ready') {
+        clearTimeout(deadline);
+        brain = true;
+        loading = false;
+        controls();
+        aiInfo.textContent = 'AI locale attiva. Le risposte rapide usano la memoria del browser.';
+      }
+      if (data.type === 'error') resetAI('Errore AI. '+data.message);
+      if (data.type === 'reply' && pending) {
+        try { finishReply(data); } catch (e) { resetAI('Errore nella risposta. '+e.message); }
+      }
+    };
+    deadline = setTimeout(()=>resetAI('Tempo di caricamento esaurito.'),600000);
+    current.postMessage({type:'load'});
+  } catch (e) { resetAI('Errore AI. '+e.message); }
 });
+
 function status(text){ $('mood').textContent = text; }
 function play(name){if(!agent || !agent.animations().includes(name)) return; agent.stop(); agent.play(name); lastAction=Date.now();}
 function speak(text,animation){if(!agent)return; if(animation)play(animation);else agent.stop();agent.speak(text);lastAction=Date.now();}
@@ -101,11 +168,12 @@ function setPaused(value){
   if(paused){agent.stop();agent.pause();status('In pausa');}
   else {agent.resume();status('Sveglio');}
   for(const el of document.querySelectorAll('.controls button:not([data-action="pause"]), #chat input, #chat button'))el.disabled=paused;
-  aiToggle.disabled=paused||brain||busy;stopAI.disabled=false;
+  controls();
   schedule();
 }
 function answer(text){
   const t=text.toLowerCase();
+  if(/battut|barzellett|stupidaggin|fammi ridere/.test(t))return pick(jokes);
   if(/ciao|salve|buongiorno/.test(t))return 'Ciao! Ti stavo aspettando da almeno tre secondi.';
   if(/come stai|tutto bene/.test(t))return 'Abbastanza piegato, grazie.';
   if(/lavor|stud/.test(t))return 'La produttività è temporanea. Le graffette sono eterne.';
@@ -127,18 +195,35 @@ for(const button of document.querySelectorAll('[data-action]')){
     if(action==='sleep')snooze();
   });
 }
-function rememberTurn(text,reply){history.push({role:'user',content:text},{role:'assistant',content:reply});if(history.length>4)history.splice(0,history.length-4);}
-$('chat').addEventListener('submit',async e=>{
- e.preventDefault();const text=$('message').value.trim();if(!text||!agent||paused||busy)return;
- interact();wake();$('message').value='';log('Tu',text);
- const local=localReply(text,memory,character,dialogue);if(local){if(local.reset){history.length=0;transcript.replaceChildren();}else {if(local.changed)history.length=0;rememberTurn(text,local.text);}log('Clippy (memoria e dialogo rapido)',local.text);speak(local.text,'Explain');return;}
- if(!brain){const reply=answer(text);log('Clippy (battuta predefinita)',reply);speak(reply,'Thinking');return;}
- busy=true;status('Medita');play('Thinking');const submit=$('chat').querySelector('[type=submit]');submit.disabled=true;clearMemory.disabled=true;
- try{
- const messages=makeMessages(character,memory,history,text);
- pending=text;deadline=setTimeout(()=>resetAI('Generazione interrotta: tempo massimo 90 secondi.'),90000);
- worker.postMessage({type:'generate',messages});
- }catch(e){resetAI('Errore AI: '+String(e.message||e));}
+chat.addEventListener('submit',e => {
+  e.preventDefault();
+  const text = $('message').value.trim();
+  if (!text || !dialogue || paused || busy) return;
+  interact(); wake();
+  $('message').value = '';
+  log('Tu',text);
+  const local = dialogue.begin(text);
+  if (local.reply) {
+    if (local.reset || local.cleared) transcript.replaceChildren();
+    else dialogue.remember(text,local.reply,local.profile);
+    showReply(local.reply,'Clippy (dialogo rapido)');
+    return;
+  }
+  const query = local.query || text;
+  if (!brain) {
+    const reply = answer(query);
+    showReply([local.prefix,reply].filter(Boolean).join(' '),'Clippy (battuta predefinita)');
+    return;
+  }
+  busy = true;
+  controls();
+  status('Medita');
+  play('Thinking');
+  try {
+    pending = {...local,query,started:Date.now()};
+    deadline = setTimeout(()=>resetAI('Generazione interrotta dopo 90 secondi.'),90000);
+    requestReply(false);
+  } catch (e) { resetAI('Errore AI. '+String(e.message || e)); }
 });
 window.addEventListener('pointermove',e=>{
   if(!agent||paused||sleeping||busy)return;
@@ -158,6 +243,8 @@ async function start(){
   try{
     try{const response=await fetch(new URL('./personality.json',import.meta.url),{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);const config=await response.json();if(typeof config.instructions!=='string'||!Array.isArray(config.examples)||!config.personality||!config.behavior)throw Error('Configurazione non valida');character={...character,...config,personality:{...character.personality,...config.personality},behavior:{...character.behavior,...config.behavior}};}catch(e){console.warn('Personalità predefinita:',e);}
 
+    dialogue = createDialogue(memory,character);
+    controls();
     const [{initAgent},{Clippy}]=await Promise.all([
       import('https://cdn.jsdelivr.net/npm/clippyjs@0.1.0/dist/index.mjs'),
       import('https://cdn.jsdelivr.net/npm/clippyjs@0.1.0/dist/agents/index.mjs')
@@ -165,12 +252,13 @@ async function start(){
     agent=await initAgent(Clippy);
     agent.show();place();
     $('indicator').className='ready';$('status').textContent='Clippy è online';status('Sveglio');
-    for(const el of document.querySelectorAll('button,input'))el.disabled=false;
+    for(const el of document.querySelectorAll('.controls button'))el.disabled=false;
+    controls();
     agent.speak('Sono tornato. Nessuno me lo aveva chiesto.');
     lastAction=Date.now();schedule();
   }catch(error){
-    $('indicator').className='failed';$('status').textContent='Clippy non disponibile';status('Errore di caricamento');
-    $('error').hidden=false;$('error').textContent='Impossibile caricare ClippyJS. Verifica la connessione e ricarica la pagina.';
+    $('indicator').className='failed';$('status').textContent='Solo testo';status('Chat disponibile');
+    $('error').hidden=false;$('error').textContent='Animazioni non disponibili. Puoi continuare a scrivere in chat.';
     console.error(error);
   }
 }

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e9e9df">
   <title>Clippy Portable — Web</title>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js?v=0.4.1"></script>
+  <link rel="stylesheet" href="./style.css?v=0.5.0">
+  <script type="module" src="./app.js?v=0.5.0"></script>
 </head>
 <body>
   <main>
@@ -15,7 +15,7 @@
       <a class="source" href="https://github.com/DarkVisor5/Clippy-Portable">Codice sorgente ↗</a>
     </header>
     <section class="intro">
-      <p class="eyebrow">VERSIONE WEB · 0.4.1</p>
+      <p class="eyebrow">VERSIONE WEB · 0.5.0</p>
       <h1>Il tuo assistente<br>inutilmente utile.</h1>
       <p>Un compagno digitale che ha molto da dire e poco da fare.</p>
     </section>
@@ -33,6 +33,13 @@
         <button data-action="pause" disabled aria-pressed="false">Pausa</button>
       </div>
       <form id="chat">
+        <div class="chat-actions">
+          <button type="button" id="ai-toggle" disabled>Attiva cervello AI (circa 512 MB)</button>
+          <button type="button" id="ai-stop" hidden>Interrompi AI</button>
+          <button type="button" id="forget" disabled>Cancella memoria</button>
+        </div>
+        <p id="ai-info" role="status">Dialogo rapido attivo. Nome e gusti restano in questo browser.</p>
+        <div id="transcript" role="log" aria-label="Conversazione"></div>
         <label for="message">Parla con Clippy</label>
         <div class="input-row"><input id="message" maxlength="160" placeholder="Ciao, Clippy!" autocomplete="off" disabled><button type="submit" disabled>Invia</button></div>
       </form>
