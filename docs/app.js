@@ -14,6 +14,28 @@ const pick = arr => arr[Math.floor(Math.random()*arr.length)];
 let agent, timer, last = -1, paused = false, sleeping = false, sleepUntil = 0;
 let lastInteraction = Date.now(), lastLook = 0, lastAction = 0, boredom = 0;
 let position = {x:0,y:0};
+let brain, busy=false;
+const history=[];
+const aiToggle=document.createElement('button');
+aiToggle.type='button';aiToggle.textContent='Attiva cervello AI (circa 512 MB)';
+const aiInfo=document.createElement('p');aiInfo.setAttribute('role','status');aiInfo.style.fontSize='12px';
+aiInfo.textContent='Modalità battute predefinite. AI facoltativa, elaborata sul dispositivo.';
+$('chat').prepend(aiInfo);$('chat').prepend(aiToggle);
+const transcript=document.createElement('div');transcript.setAttribute('role','log');transcript.style.cssText='max-height:180px;overflow:auto;white-space:pre-wrap;font-size:13px;margin:10px 0';
+$('chat').append(transcript);
+function log(who,msg){const p=document.createElement('p');p.textContent=who+': '+msg;transcript.append(p);transcript.scrollTop=transcript.scrollHeight;}
+aiToggle.addEventListener('click',async()=>{
+ if(brain||busy||!agent)return;
+ if(!confirm('Scaricare circa 512 MB di modello AI? Usa CPU e RAM locali. Su PC aziendali chiedi prima autorizzazione.'))return;
+ busy=true;aiToggle.disabled=true;aiInfo.textContent='Caricamento cervello...';
+ try{
+ const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');
+ env.allowLocalModels=false;env.backends.onnx.wasm.numThreads=1;
+ brain=await pipeline('text-generation','onnx-community/Qwen2.5-0.5B-Instruct',{dtype:'q8',device:'wasm',progress_callback:p=>{if(p.status==='progress'&&Number.isFinite(p.progress))aiInfo.textContent='Download '+Math.round(p.progress)+'% — '+p.file;}});
+ aiInfo.textContent='AI locale attiva. Le risposte possono essere lente o sbagliate.';aiToggle.textContent='Cervello attivo';
+ }catch(e){aiInfo.textContent='AI non disponibile: '+String(e.message||e);aiToggle.disabled=false;}
+ finally{busy=false;}
+});
 function status(text){ $('mood').textContent = text; }
 function play(name){if(!agent || !agent.animations().includes(name)) return; agent.stop(); agent.play(name); lastAction=Date.now();}
 function speak(text,animation){if(!agent)return; if(animation)play(animation);else agent.stop();agent.speak(text);lastAction=Date.now();}
@@ -37,6 +59,7 @@ function schedule(){
   if(paused || document.hidden)return;
   timer=setTimeout(()=>{
     if(!agent)return;
+    if(busy){schedule();return;}
     if(sleeping){if(Date.now()>=sleepUntil)wake();}
     else if(Date.now()-lastAction>6000){
       boredom++;
@@ -69,7 +92,7 @@ function answer(text){
 }
 for(const button of document.querySelectorAll('[data-action]')){
   button.addEventListener('click',()=>{
-    if(!agent)return;
+    if(!agent||busy)return;
     const action=button.dataset.action;interact();
     if(action==='pause'){setPaused(!paused);return;}
     if(paused)return;
@@ -80,18 +103,28 @@ for(const button of document.querySelectorAll('[data-action]')){
     if(action==='sleep')snooze();
   });
 }
-$('chat').addEventListener('submit',e=>{
-  e.preventDefault();const text=$('message').value.trim();if(!text||!agent||paused)return;
-  interact();wake();$('message').value='';speak(answer(text),'Thinking');status('Medita');
+$('chat').addEventListener('submit',async e=>{
+ e.preventDefault();const text=$('message').value.trim();if(!text||!agent||paused||busy)return;
+ interact();wake();$('message').value='';log('Tu',text);
+ if(!brain){const reply=answer(text);log('Clippy',reply);speak(reply,'Thinking');return;}
+ busy=true;status('Medita');play('Thinking');const submit=$('chat').querySelector('[type=submit]');submit.disabled=true;
+ try{
+ const messages=[{role:'system',content:'Sei Clippy, una graffetta parlante buffa, ingenua e affettuosa. Rispondi in italiano in una o due frasi. Fai battute innocue. Non inventare capacità o fatti seri. Ammetti quando non sai.'},...history.slice(-6),{role:'user',content:text}];
+ const out=await brain(messages,{max_new_tokens:64,do_sample:true,temperature:0.8,top_p:0.9});
+ const reply=out[0].generated_text.at(-1).content.trim();if(!reply)throw Error('Risposta vuota');
+ history.push({role:'user',content:text},{role:'assistant',content:reply});if(history.length>6)history.splice(0,history.length-6);
+ log('Clippy',reply);if(!paused)speak(reply,'Explain');
+ }catch(e){log('Sistema','Errore AI: '+String(e.message||e));}
+ finally{busy=false;submit.disabled=paused;status(paused?'In pausa':'Sveglio');schedule();}
 });
 window.addEventListener('pointermove',e=>{
-  if(!agent||paused||sleeping)return;
+  if(!agent||paused||sleeping||busy)return;
   const dx=e.clientX-position.x-62,dy=e.clientY-position.y-62;
   if(Math.hypot(dx,dy)>155||Date.now()-lastLook<8000||Date.now()-lastAction<7000)return;
   lastLook=Date.now();interact();play(Math.abs(dx)>Math.abs(dy)?(dx>0?'LookRight':'LookLeft'):(dy>0?'LookDown':'LookUp'));status('Ti osserva');
 });
 window.addEventListener('pointerdown',e=>{
-  if(!agent||paused)return;
+  if(!agent||paused||busy)return;
   const r=$('stage').getBoundingClientRect();
   if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){interact();if(sleeping)wake();else if(Math.hypot(e.clientX-position.x-62,e.clientY-position.y-62)<90){speak('Ehi! Sono delicato. Più o meno.','Alert');status('Sorpreso');}}
 });
