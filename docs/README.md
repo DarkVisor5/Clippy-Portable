@@ -24,3 +24,5 @@ Il pulsante di attivazione avvia facoltativamente Qwen2.5-0.5B-Instruct in un We
 ## Verifica
 
 Dalla radice del progetto, con Node.js 22 o successivo, eseguire `node --test tests/dialogue.test.mjs`. La suite non scarica dipendenze o pesi e simula l’interfaccia del generatore. Per valutare la qualità delle risposte libere occorre provare la pagina nel browser con l’AI attiva.
+
+[Confronto linguistico facoltativo](./tests/languages.html). Esegue nove generazioni con lo stesso worker, senza regole di dialogo rapido, filtri finali o cronologia personale. Il confronto a contesto fisso serve a verificare cosa cambia variando le istruzioni e la lingua. La pagina di chat non carica questo test.

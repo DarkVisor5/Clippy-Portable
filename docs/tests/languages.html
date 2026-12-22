@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clippy · Confronto linguistico</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  section{margin:24px 0}
+  h2{font-size:18px}
+  dt{font-weight:650;margin-top:12px}
+  dd{margin:3px 0;overflow-wrap:anywhere}
+  button{margin:0 6px 6px 0}
+</style>
+<main>
+  <a href="../">Torna a Clippy</a>
+  <h1>Confronto linguistico</h1>
+  <p>Tre prove con Qwen 0.5B Q8. Ogni prova usa gli stessi dati con tre combinazioni di italiano e inglese. Le risposte del modello appaiono senza correzioni. Il test non legge la tua chat.</p>
+  <button id="start">Avvia la prova locale (circa 512 MB)</button>
+  <button id="stop" disabled>Interrompi</button>
+  <p role="status" id="status"></p>
+  <div id="results"></div>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+const variants = [
+  ['Istruzioni e chat in italiano','Sei Clippy. Rispondi in italiano con una frase breve.',0],
+  ['Istruzioni in inglese, chat in italiano','You are Clippy. Reply in Italian in one short sentence.',0],
+  ['Istruzioni e chat in inglese','You are Clippy. Reply in English in one short sentence.',1]
+];
+const tasks = [
+  [['Ho fatto una torta durissima. Che uso buffo potrei farne?'],
+   ['I baked a rock-hard cake. What funny use could I put it to?']],
+  [['Ho fatto una torta durissima. Che uso buffo potrei farne?', 'Potresti usarla come fermaporta!', 'Cosa ho cucinato?'],
+   ['I baked a rock-hard cake. What funny use could I put it to?', 'You could use it as a doorstop!', 'What did I bake?']],
+  [['Ho tre matite e ne regalo una. Quante me ne restano?'],
+   ['I have three pencils and give one away. How many do I have left?']]
+];
+function append(parent,tag,value) {
+  const item=document.createElement(tag);
+  item.textContent=value;
+  parent.append(item);
+  return item;
+}
+let worker, timer;
+function end(message) {
+  clearTimeout(timer);
+  worker?.terminate();
+  worker=null;
+  $('status').textContent=message;
+  $('start').disabled=false;
+  $('stop').disabled=true;
+}
+$('stop').onclick=()=>end('Interrotto.');
+$('start').onclick=()=>{
+  $('start').disabled=true;
+  $('stop').disabled=false;
+  $('status').textContent='Caricamento del modello…';
+  $('results').replaceChildren();
+  const queue=[];
+  for(const task of tasks) {
+    const section=append($('results'),'section','');
+    append(section,'h2',task[0].at(-1));
+    if(task[0].length>1) append(section,'p','Contesto identico per tutte le prove. '+task[0].slice(0,-1).join(' '));
+    const list=append(section,'dl','');
+    for(const [name,system,language] of variants) {
+      append(list,'dt',name);
+      const messages=[{role:'system',content:system},...task[language].map((content,i)=>({role:i%2?'assistant':'user',content}))];
+      queue.push({messages,output:append(list,'dd','In attesa')});
+    }
+  }
+  let index=0;
+  function next() {
+    clearTimeout(timer);
+    if(index>=queue.length) return end('Confronto completato.');
+    $('status').textContent='Risposta '+(index+1)+' di '+queue.length+'…';
+    worker.postMessage({type:'generate',messages:queue[index].messages});
+    timer=setTimeout(()=>end('Tempo massimo superato.'),90000);
+  }
+  try {
+    const current=worker=new Worker(new URL('../ai-worker.js?v=0.5.0',import.meta.url),{type:'module'});
+    current.onerror=e=>{if(worker===current)end(e.message || 'Errore del worker.')};
+    current.onmessage=({data})=>{
+      if(worker!==current)return;
+      if(data.type==='progress') $('status').textContent='Caricamento '+Math.round(data.progress)+'% — '+data.file;
+      if(data.type==='ready') next();
+      if(data.type==='error') end(data.message);
+      if(data.type==='reply'){
+        queue[index++].output.textContent=data.reply || '(nessun testo)';
+        next();
+      }
+    };
+    timer=setTimeout(()=>end('Caricamento interrotto per tempo massimo.'),600000);
+    current.postMessage({type:'load'});
+  } catch(e){end(e.message);}
+};
+</script>
+</html>
