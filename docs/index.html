@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#e9e9df">
+  <title>Clippy Portable — Web</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a class="brand" href="./">CLIPPY<span> / PORTABLE</span></a>
+      <a class="source" href="https://github.com/DarkVisor5/Clippy-Portable">Codice sorgente ↗</a>
+    </header>
+    <section class="intro">
+      <p class="eyebrow">VERSIONE WEB</p>
+      <h1>Il tuo assistente<br>inutilmente utile.</h1>
+      <p>Un compagno digitale che ha molto da dire e poco da fare.</p>
+    </section>
+    <section class="workspace" aria-label="Spazio di Clippy">
+      <div class="workspace-top"><span><i id="indicator"></i> <span id="status" role="status">Clippy si sta svegliando…</span></span><span id="mood">In attesa</span></div>
+      <div id="stage" aria-label="Area delle animazioni" tabindex="0">
+        <p id="error" role="alert" hidden></p>
+        <span class="stage-note">Muovi il mouse vicino a Clippy o toccalo.</span>
+      </div>
+      <div class="controls">
+        <button data-action="joke" disabled>Dimmi una stupidaggine</button>
+        <button data-action="animate" disabled>Animazione</button>
+        <button data-action="knock" disabled>Bussa</button>
+        <button data-action="sleep" disabled>Dormi</button>
+        <button data-action="pause" disabled aria-pressed="false">Pausa</button>
+      </div>
+      <form id="chat">
+        <label for="message">Parla con Clippy</label>
+        <div class="input-row"><input id="message" maxlength="160" placeholder="Ciao, Clippy!" autocomplete="off" disabled><button type="submit" disabled>Invia</button></div>
+      </form>
+    </section>
+    <footer>Demo indipendente, non affiliata a Microsoft. Animazioni tramite <a href="https://github.com/pithings/clippy">ClippyJS</a>. Personaggio e risorse originali di Microsoft. Risposte predefinite, nessun servizio AI.</footer>
+  </main>
+</body>
+</html>
