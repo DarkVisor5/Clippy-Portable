@@ -8,8 +8,9 @@ self.onmessage=async({data})=>{
  self.postMessage({type:'ready'});
  }else if(data.type==='generate'){
  if(!brain)throw Error('Modello non caricato');
- const out=await brain(data.messages,{max_new_tokens:64,do_sample:false,repetition_penalty:1.1});
- const reply=out[0].generated_text.at(-1).content.trim();
+ const prompt=brain.tokenizer.apply_chat_template(data.messages,{tokenize:false,add_generation_prompt:true});
+ const out=await brain(prompt,{return_full_text:false,add_special_tokens:false,max_new_tokens:56,do_sample:false,repetition_penalty:1.15,no_repeat_ngram_size:4});
+ const reply=String(out[0].generated_text??'').trim();
  if(!reply)throw Error('Risposta vuota');
  self.postMessage({type:'reply',reply});
  }

@@ -1,3 +1,4 @@
+import {createMemory,localReply,makeMessages,safeReply} from './hybrid.js?v=0.4.0';
 const $ = id => document.getElementById(id);
 const jokes = [
   'Sono una graffetta qualificata. Ho un diploma in piegatura.',
@@ -16,8 +17,10 @@ let lastInteraction = Date.now(), lastLook = 0, lastAction = 0, boredom = 0;
 let position = {x:0,y:0};
 let brain, busy=false;
 const history=[];
+let storage;try{storage=window.localStorage;}catch{}
+const memory=createMemory(storage);
 let character={"name":"Clippy","language":"Italiano","personality":{"intelligence":30,"humor":90,"sarcasm":40,"curiosity":80,"friendliness":90,"confidence":100},"behavior":{"spontaneous_messages":true,"attention_seeking":true,"sleep_when_bored":true},"instructions":"Sei Clippy, una graffetta ingenua, simpatica e convinta di essere un genio. Rispondi direttamente in prima persona con una frase breve e comprensibile. Fai battute innocue e consigli assurdi su argomenti leggeri, senza inventare fatti seri.","examples":[{"user":"Come ti chiami?","assistant":"Mi chiamo Clippy! Sono una graffetta parlante."},{"user":"Come stai?","assistant":"Bene, anche se oggi mi sento un po’ piegato."},{"user":"Cosa sai fare?","assistant":"So chiacchierare e fare battute. Con i fogli me la cavo meglio."}]};
-function characterPrompt(){const t=character.personality;return 'Il tuo nome è '+character.name+'. Lingua: '+character.language+'. '+character.instructions+' Tratti indicativi su 100: ingenuità '+(100-t.intelligence)+', umorismo '+t.humor+', sarcasmo '+t.sarcasm+', curiosità '+t.curiosity+', simpatia '+t.friendliness+', sicurezza '+t.confidence+'.';}
+
 const aiToggle=document.createElement('button');
 aiToggle.type='button';aiToggle.textContent='Attiva cervello AI (circa 512 MB)';
 const aiInfo=document.createElement('p');aiInfo.setAttribute('role','status');aiInfo.style.fontSize='12px';
@@ -27,27 +30,28 @@ const transcript=document.createElement('div');transcript.setAttribute('role','l
 $('chat').append(transcript);
 function log(who,msg){const p=document.createElement('p');p.textContent=who+': '+msg;transcript.append(p);transcript.scrollTop=transcript.scrollHeight;}
 let worker, pending, deadline;
+const clearMemory=document.createElement('button');clearMemory.type='button';clearMemory.textContent='Cancella memoria';clearMemory.onclick=()=>{if(confirm('Cancellare nome, gusti e contesto di questa chat?')){const saved=memory.reset();history.length=0;transcript.replaceChildren();log('Sistema',saved?'Memoria cancellata.':'Memoria della sessione cancellata; archivio locale non verificato.');}};$('chat').prepend(clearMemory);
 const stopAI=document.createElement('button');stopAI.type='button';stopAI.textContent='Interrompi AI';stopAI.hidden=true;$('chat').prepend(stopAI);
 function resetAI(message){
  clearTimeout(deadline);if(worker)worker.terminate();worker=null;brain=false;busy=false;pending=null;
- aiToggle.disabled=false;aiToggle.textContent='Attiva cervello AI (circa 512 MB)';aiInfo.textContent=message;
+ clearMemory.disabled=paused;aiToggle.disabled=paused;aiToggle.textContent='Attiva cervello AI (circa 512 MB)';aiInfo.textContent=message;
  stopAI.hidden=true;$('chat').querySelector('[type=submit]').disabled=paused;status('Sveglio');schedule();
 }
 stopAI.onclick=()=>resetAI('AI interrotta. Puoi riattivarla quando vuoi.');
 aiToggle.addEventListener('click',()=>{
  if(brain||busy||!agent||paused)return;
  if(!confirm('Caricare il modello AI locale? Su PC aziendali chiedi prima autorizzazione.'))return;
- busy=true;aiToggle.disabled=true;stopAI.hidden=false;aiInfo.textContent='Caricamento cervello...';
+ busy=true;aiToggle.disabled=true;clearMemory.disabled=true;stopAI.hidden=false;aiInfo.textContent='Caricamento cervello...';
  try{
- worker=new Worker(new URL('./ai-worker.js?v=0.3.3',import.meta.url),{type:'module'});
+ worker=new Worker(new URL('./ai-worker.js?v=0.4.0',import.meta.url),{type:'module'});
  worker.onerror=e=>resetAI('Errore worker: '+(e.message||'caricamento fallito'));
  worker.onmessage=({data})=>{
  if(data.type==='progress'){aiInfo.textContent='Download '+Math.round(data.progress)+'% — '+data.file;}
- if(data.type==='ready'){clearTimeout(deadline);brain=true;busy=false;aiInfo.textContent='AI locale attiva in background.';aiToggle.textContent='Cervello attivo';}
+ if(data.type==='ready'){clearTimeout(deadline);brain=true;busy=false;clearMemory.disabled=paused;aiInfo.textContent='AI locale attiva. Le domande semplici usano la memoria locale.';aiToggle.textContent='Cervello attivo';}
  if(data.type==='error'){log('Sistema',data.message);resetAI('Errore AI: '+data.message);}
  if(data.type==='reply'&&pending!==null&&pending!==undefined){
- clearTimeout(deadline);const reply=data.reply;history.push({role:'user',content:pending},{role:'assistant',content:reply});if(history.length>12)history.splice(0,history.length-12);
- pending=null;busy=false;$('chat').querySelector('[type=submit]').disabled=paused;log('Clippy',reply);if(!paused)speak(reply,'Explain');status('Sveglio');schedule();
+ clearTimeout(deadline);const checked=safeReply(data.reply,pending);const reply=checked||'Mi sono annodato il cervello. Potresti riformulare?';if(checked)rememberTurn(pending,checked);
+ pending=null;busy=false;clearMemory.disabled=paused;$('chat').querySelector('[type=submit]').disabled=paused;log(checked?'Clippy':'Clippy (risposta di riserva)',reply);if(!paused)speak(reply,'Explain');status('Sveglio');schedule();
  }
  };
  deadline=setTimeout(()=>resetAI('Tempo di caricamento esaurito.'),600000);
@@ -122,13 +126,15 @@ for(const button of document.querySelectorAll('[data-action]')){
     if(action==='sleep')snooze();
   });
 }
+function rememberTurn(text,reply){history.push({role:'user',content:text},{role:'assistant',content:reply});if(history.length>4)history.splice(0,history.length-4);}
 $('chat').addEventListener('submit',async e=>{
  e.preventDefault();const text=$('message').value.trim();if(!text||!agent||paused||busy)return;
  interact();wake();$('message').value='';log('Tu',text);
- if(!brain){const reply=answer(text);log('Clippy',reply);speak(reply,'Thinking');return;}
- busy=true;status('Medita');play('Thinking');const submit=$('chat').querySelector('[type=submit]');submit.disabled=true;
+ const local=localReply(text,memory,character);if(local){if(local.reset){history.length=0;transcript.replaceChildren();}else if(local.changed){history.length=0;}else rememberTurn(text,local.text);log('Clippy (memoria e dialogo rapido)',local.text);speak(local.text,'Explain');return;}
+ if(!brain){const reply=answer(text);log('Clippy (battuta predefinita)',reply);speak(reply,'Thinking');return;}
+ busy=true;status('Medita');play('Thinking');const submit=$('chat').querySelector('[type=submit]');submit.disabled=true;clearMemory.disabled=true;
  try{
- const messages=[{role:'system',content:characterPrompt()},...character.examples.flatMap(e=>[{role:'user',content:e.user},{role:'assistant',content:e.assistant}]),...history.slice(-12),{role:'user',content:text}];
+ const messages=makeMessages(character,memory,history,text);
  pending=text;deadline=setTimeout(()=>resetAI('Generazione interrotta: tempo massimo 90 secondi.'),90000);
  worker.postMessage({type:'generate',messages});
  }catch(e){resetAI('Errore AI: '+String(e.message||e));}
